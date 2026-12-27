@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import _ from 'lodash';
 
@@ -31,174 +31,126 @@ const capitalize = (text = '', mode = 'title', exceptions = []) => {
   }
 };
 
-const initializeViewer = async (containerId, pdbData) => {
-  // Loaded on demand to keep 3Dmol.js out of the main bundle
-  const $3Dmol = await import('3dmol');
+const PROTEIN_API_URL = 'https://irahorecka.com/api/protein';
+const DEFAULT_PDB_ID = '6MP4';
+const LOAD_ERROR = 'Couldn’t load this protein. Please try again.';
 
-  const viewerContainer = document.getElementById(containerId);
-  if (!viewerContainer) throw new Error('3Dmol.js viewer container not found');
-
-  const viewer = $3Dmol.createViewer(viewerContainer, {
-    backgroundColor: 'white',
+// Scrolling over the viewer should scroll the page, not zoom the model.
+const keepWheelForPage = (container) =>
+  container.addEventListener('wheel', (event) => event.stopPropagation(), {
+    capture: true,
+    passive: true,
   });
-  viewer.addModel(pdbData, 'pdb');
+
+const showStructure = (viewer, structure) => {
+  viewer.removeAllModels();
+  viewer.addModel(structure, 'cif');
   viewer.setStyle({}, { cartoon: { color: 'spectrum' } });
   viewer.zoomTo();
   viewer.render();
-  // Disable scroll zoom by preventing wheel events
-  viewerContainer.addEventListener(
-    'wheel',
-    (event) => {
-      event.stopPropagation(); // Stop the event from reaching 3Dmol
-      event.preventDefault(); // Prevent the default zoom behavior
-    },
-    { passive: false, capture: true } // Captures event *before* 3Dmol.js can act on it
-  );
 };
 
 const ProteinViewer = () => {
-  const [pdbId, setPdbId] = useState('6MP4');
+  // A new object per search, so that repeating a search retries it.
+  const [request, setRequest] = useState({ keyword: DEFAULT_PDB_ID });
   const [query, setQuery] = useState('');
-  const [pdbInfo, setPdbInfo] = useState(null);
+  const [protein, setProtein] = useState(null);
   const [errorMessage, setErrorMessage] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
-  const [viewerLoading, setViewerLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(true);
+  const containerRef = useRef(null);
+  const viewerRef = useRef(null);
 
   useEffect(() => {
-    if (!pdbId) return;
+    let isStale = false;
 
-    const fetchAndDisplayProtein = async () => {
+    const loadProtein = async () => {
+      setIsLoading(true);
+      setErrorMessage('');
       try {
-        if (!pdbInfo) setViewerLoading(true); // Start viewer loading
-
-        const response = await fetch(
-          `https://irahorecka.com/api/protein?keyword=${pdbId}`
-        );
+        const params = new URLSearchParams({ keyword: request.keyword });
+        const response = await fetch(`${PROTEIN_API_URL}?${params}`);
         const data = await response.json();
-
-        if (!response.ok) throw new Error(data?.detail || 'Failed to fetch metadata from the backend.');
-
-        if (!data || !data.metadata) {
-          throw new Error('Failed to fetch metadata from the backend.');
+        if (response.status === 404 && data.detail) {
+          if (!isStale) setErrorMessage(data.detail);
+          return;
         }
+        if (!response.ok) throw new Error(`Protein API: ${response.status}`);
 
-        const metadata = data.metadata;
-        const pdbIdFromBackend = metadata.pdb_id;
-        const pdbFileUrl = `https://files.rcsb.org/download/${pdbIdFromBackend}.pdb`;
+        const file = await fetch(
+          `https://files.rcsb.org/download/${data.metadata.pdb_id}.cif`
+        );
+        if (!file.ok) throw new Error(`Structure file: ${file.status}`);
+        const structure = await file.text();
+        // Loaded on demand to keep 3Dmol.js out of the main bundle
+        const $3Dmol = await import('3dmol');
+        if (isStale) return;
 
-        const pdbData = await fetch(pdbFileUrl).then((res) => {
-          if (!res.ok) throw new Error('Failed to fetch PDB structure file.');
-          return res.text();
-        });
-
-        setPdbInfo(metadata);
-        await initializeViewer('pymol-viewer', pdbData);
-        setErrorMessage('');
+        if (!viewerRef.current) {
+          viewerRef.current = $3Dmol.createViewer(containerRef.current, {
+            backgroundColor: 'white',
+          });
+          keepWheelForPage(containerRef.current);
+        }
+        showStructure(viewerRef.current, structure);
+        setProtein(data.metadata);
       } catch (error) {
-        console.error('Error fetching or displaying protein data:', error);
-        setErrorMessage(error.message);
+        console.error('Error loading protein:', error);
+        if (!isStale) setErrorMessage(LOAD_ERROR);
       } finally {
-        setViewerLoading(false); // Stop viewer loading
+        if (!isStale) setIsLoading(false);
       }
     };
 
-    fetchAndDisplayProtein();
-  }, [pdbId]);
+    loadProtein();
+    return () => {
+      isStale = true;
+    };
+  }, [request]);
 
-  const handleSearch = async () => {
-    setIsLoading(true);
-    try {
-      // Call the Flask backend to get the first PDB ID for the query
-      const response = await fetch(
-        `https://irahorecka.com/api/protein?keyword=${query}`
-      );
-      const data = await response.json();
-
-      if (!response.ok) throw new Error(data?.detail || 'Failed to fetch PDB ID or metadata from the backend.');
-
-      if (!data || !data.pdb_id) {
-        throw new Error('No PDB ID found for the given keyword.');
-      }
-
-      // Set the PDB ID returned from the backend
-      setPdbId(data.pdb_id.toUpperCase());
-      setErrorMessage('');
-    } catch (error) {
-      console.error('Error fetching PDB ID from backend:', error);
-      setErrorMessage(error.message);
-    } finally {
-      setIsLoading(false);
-    }
+  const handleSearch = () => {
+    const keyword = query.trim();
+    if (keyword) setRequest({ keyword });
   };
 
   const renderSummary = () => {
-    const getSafeValue = (obj, path, defaultValue = 'N/A') =>
-      path.reduce(
-        (acc, key) => (acc && acc[key] !== undefined ? acc[key] : defaultValue),
-        obj
-      );
-
-    const summary = pdbInfo
-      ? {
-          pdbId: getSafeValue(pdbInfo, ['pdb_id'], 'N/A'),
-          proteinName: getSafeValue(
-            pdbInfo,
-            ['protein_name'],
-            'No protein name available'
-          ),
-          experimentalMethod: getSafeValue(
-            pdbInfo,
-            ['experimental_method'],
-            'Unknown experimental method'
-          ),
-          resolution:
-            getSafeValue(pdbInfo, ['resolution'], 'Not available') + ' Å',
-          year: getSafeValue(pdbInfo, ['year'], 'N/A'),
-          authors: getSafeValue(pdbInfo, ['authors'], []),
-          keywords: getSafeValue(
-            pdbInfo,
-            ['keywords'],
-            'No keywords available'
-          ),
-        }
-      : {
-          pdbId: 'Loading...',
-          proteinName: 'Loading...',
-          experimentalMethod: 'Loading...',
-          resolution: 'Loading...',
-          year: 'Loading...',
-          authors: [], // Always an array, even during loading
-          keywords: 'Loading...',
-        };
+    const field = (value) => (protein ? value : 'Loading...');
 
     return (
       <div className="card-container">
         <div className="card-body">
           <p className="one-line">
-            <b>PDB ID: </b> {summary.pdbId}
+            <b>PDB ID: </b> {field(protein?.pdb_id)}
           </p>
           <p className="three-lines">
-            <b>Protein Name: </b> {summary.proteinName}
+            <b>Protein Name: </b>{' '}
+            {field(protein?.protein_name || 'No protein name available')}
           </p>
           <p className="two-lines">
-            <b>Class: </b> {capitalize(summary.keywords, 'title')}
+            <b>Class: </b>{' '}
+            {field(capitalize(protein?.keywords || 'No keywords available'))}
           </p>
           <p className="two-lines">
             <b>Experimental Method: </b>{' '}
-            {capitalize(summary.experimentalMethod, 'title')}
+            {field(
+              capitalize(
+                protein?.experimental_method || 'Unknown experimental method'
+              )
+            )}
           </p>
           <p className="one-line">
             <b>Resolution: </b>{' '}
-            {summary.resolution ? summary.resolution : 'Not available'}
+            {field(
+              protein?.resolution != null
+                ? `${protein.resolution} Å`
+                : 'Not available'
+            )}
           </p>
           <p className="one-line">
-            <b>Year: </b> {summary.year}
+            <b>Year: </b> {field(protein?.year ?? 'N/A')}
           </p>
           <p className="two-lines">
             <b>Authors: </b>{' '}
-            {summary.authors.length > 0
-              ? summary.authors.join(', ')
-              : 'No authors available'}
+            {field(protein?.authors?.join(', ') || 'No authors available')}
           </p>
         </div>
       </div>
@@ -246,13 +198,17 @@ const ProteinViewer = () => {
             {isLoading ? 'Loading...' : 'Search'}
           </button>
         </div>
-        {renderSummary()}
-        {errorMessage && <p style={{ color: 'red' }}>{errorMessage}</p>}
+        {(protein || isLoading) && renderSummary()}
+        {errorMessage && (
+          <p role="alert" style={{ color: 'red' }}>
+            {errorMessage}
+          </p>
+        )}
       </div>
 
       <div className="viewer-container">
-        <div id="pymol-viewer">
-          {viewerLoading && (
+        <div id="pymol-viewer" ref={containerRef}>
+          {isLoading && !protein && (
             <div className="loading-text">Loading viewer...</div>
           )}
         </div>
