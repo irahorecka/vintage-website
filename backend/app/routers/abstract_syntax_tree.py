@@ -4,10 +4,12 @@ backend/app/routers/abstract_syntax_tree
 """
 
 import ast
+import contextlib
 import inspect
 import json
 import os
 import re
+import threading
 import time
 import uuid
 from collections import defaultdict
@@ -25,6 +27,8 @@ RATE_LIMIT_WINDOW = 60  # seconds
 PNG_MAX_AGE_HOURS = 1
 
 _rate_limit_store: dict[str, list[float]] = defaultdict(list)
+# Requests are handled on several threads.
+_rate_limit_lock = threading.Lock()
 
 # Directory to save downloaded AST images
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))  # Current file's directory
@@ -107,13 +111,14 @@ def validate_ast(tree):
 
 def check_rate_limit(client_ip: str):
     """Sliding-window rate limiter; raises 429 when the client exceeds the limit."""
-    now = time.time()
-    window_start = now - RATE_LIMIT_WINDOW
-    timestamps = _rate_limit_store[client_ip]
-    _rate_limit_store[client_ip] = [t for t in timestamps if t > window_start]
-    if len(_rate_limit_store[client_ip]) >= RATE_LIMIT_REQUESTS:
-        raise HTTPException(status_code=429, detail="Rate limit exceeded. Try again later.")
-    _rate_limit_store[client_ip].append(now)
+    with _rate_limit_lock:
+        now = time.time()
+        window_start = now - RATE_LIMIT_WINDOW
+        timestamps = _rate_limit_store[client_ip]
+        _rate_limit_store[client_ip] = [t for t in timestamps if t > window_start]
+        if len(_rate_limit_store[client_ip]) >= RATE_LIMIT_REQUESTS:
+            raise HTTPException(status_code=429, detail="Rate limit exceeded. Try again later.")
+        _rate_limit_store[client_ip].append(now)
 
 
 def cleanup_old_pngs():
@@ -122,8 +127,10 @@ def cleanup_old_pngs():
     with os.scandir(FULL_AST_DIR) as entries:
         for entry in entries:
             if entry.name.startswith("ast_") and entry.name.endswith(".png"):
-                if entry.stat().st_mtime < cutoff:
-                    os.unlink(entry.path)
+                # Another request may have deleted it already.
+                with contextlib.suppress(FileNotFoundError):
+                    if entry.stat().st_mtime < cutoff:
+                        os.unlink(entry.path)
 
 
 # ~~~~~~~~~~~~~~~~~~~~~~~~ DRAWING AST ~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -195,7 +202,7 @@ def draw(parent_name, child_name, graph, parent_hash):
 
 
 @router.get("/ast/visualize")
-async def visualize_ast(request: Request, input_code: str = Query(..., max_length=1000)):
+def visualize_ast(request: Request, input_code: str = Query(..., max_length=1000)):
     """Generate an AST visualization for the provided Python code."""
     check_rate_limit(request.client.host)
     cleanup_old_pngs()

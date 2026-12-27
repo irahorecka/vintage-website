@@ -17,13 +17,14 @@ router = APIRouter()
 
 
 @router.get("/protein", response_model=dict)
-async def search_pdb(keyword: str):
+def search_pdb(keyword: str):
     keyword = keyword.strip()
     if _PDB_ID_RE.match(keyword):
         first_pdb_id = keyword.upper()
     else:
         try:
-            found_pdbs = list(TextQuery(value=keyword)())
+            # One row: only the best match is used.
+            first_pdb_id = next(iter(TextQuery(value=keyword)(rows=1)), None)
         except requests.RequestException as exc:
             logger.exception("RCSB search API unavailable for keyword %r", keyword)
             raise HTTPException(
@@ -33,10 +34,8 @@ async def search_pdb(keyword: str):
             logger.exception("Unexpected error querying RCSB search for keyword %r", keyword)
             raise HTTPException(status_code=500, detail="Error during PDB search.") from exc
 
-        if not found_pdbs:
+        if first_pdb_id is None:
             raise HTTPException(status_code=404, detail="No PDB entries found.")
-
-        first_pdb_id = found_pdbs[0]
 
     try:
         metadata_response = requests.get(
