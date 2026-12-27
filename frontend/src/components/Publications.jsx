@@ -22,25 +22,6 @@ const buildCitationsUrl = (workId) =>
 const mapCitationEntries = (entries) =>
   Object.fromEntries(entries.filter(Boolean));
 
-const getCitationDisplayData = (publication, citationData) => {
-  if (!publication.doi) {
-    return null;
-  }
-
-  if (typeof citationData?.count === 'number') {
-    return {
-      count: citationData.count,
-      citationsUrl: citationData.citationsUrl || null,
-    };
-  }
-
-  // Fresh preprints may exist on bioRxiv before OpenAlex indexing catches up.
-  return {
-    count: 0,
-    citationsUrl: null,
-  };
-};
-
 const renderAuthors = (authors) => {
   if (typeof authors !== 'string' || authors.length === 0) {
     return authors;
@@ -147,11 +128,8 @@ const Publications = () => {
 
       <div className="publications-list">
         {publications.map((publication) => {
-          const citationData = liveCitationData[publication.doi];
-          const citationDisplayData = getCitationDisplayData(
-            publication,
-            citationData
-          );
+          // Absent while loading or if the lookup failed; the count is then hidden.
+          const citation = liveCitationData[publication.doi];
           const publicationKey = publication.doi || publication.title;
 
           return (
@@ -176,20 +154,20 @@ const Publications = () => {
               </p>
 
               <div className="publication-meta">
-                {citationDisplayData &&
-                  (citationDisplayData.citationsUrl ? (
+                {citation &&
+                  (citation.citationsUrl ? (
                     <a
-                      href={citationDisplayData.citationsUrl}
+                      href={citation.citationsUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       aria-label={`Open citations for ${publication.title}`}
                       className="publication-cited-by publication-cited-by-link"
                     >
-                      Cited by {citationDisplayData.count}
+                      Cited by {citation.count}
                     </a>
                   ) : (
                     <span className="publication-cited-by">
-                      Cited by {citationDisplayData.count}
+                      Cited by {citation.count}
                     </span>
                   ))}
                 {publication.url && (
