@@ -17,12 +17,10 @@
   font-family: 'Georgia', 'Times New Roman', serif;
   font-size: 1rem;
   appearance: none; // Remove default browser styling
-  outline: none; // Remove blue outline on focus
   box-shadow: none; // Remove shadow highlight
 
-  &:focus {
-    outline: none;
-    box-shadow: none;
+  &:focus-visible {
+    outline: 4px auto -webkit-focus-ring-color;
   }
 
   option {

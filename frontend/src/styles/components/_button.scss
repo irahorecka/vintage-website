@@ -19,7 +19,6 @@ button {
     border-color: abstracts.$button-border-color-hover;
   }
 
-  &:focus,
   &:focus-visible {
     outline: 4px auto -webkit-focus-ring-color;
   }
@@ -41,15 +40,10 @@ button {
   display: inline-block;
   margin-bottom: 20px;
   box-shadow: 1px 1px 0 #4d0000;
-  outline: none;
   text-align: center;
   border-radius: 0;
   align-self: center;
   text-shadow: 2px 2px 0 #4d0000; // 45-degree shadow effect
-
-  &:focus {
-    outline: none;
-  }
 
   &:active {
     box-shadow: none; // Remove shadow on press

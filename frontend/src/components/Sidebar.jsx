@@ -65,6 +65,7 @@ const Sidebar = () => {
       <div className="vintage-window">
         <select
           className="vintage-dropdown"
+          aria-label="Find me elsewhere"
           onChange={handleSelectChange}
           value={selectedLink}
           size="5"
