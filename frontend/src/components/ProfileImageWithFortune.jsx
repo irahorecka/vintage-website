@@ -1,40 +1,26 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Typewriter from 'typewriter-effect';
 
 import crystalGif from '../assets/crash-bandicoot-crystal.gif';
 import profilePic from '../assets/profile-landscape.png';
+import proverbs from '../data/proverbs.txt?raw';
+
+const FORTUNES = proverbs
+  .split('\n')
+  .map((line) => line.trim())
+  .filter((line) => line.length > 0 && line.length <= 60)
+  .map((line) => line.replace(/\s+([,.!?:;])/g, '$1'))
+  .map((line) => line.charAt(0).toUpperCase() + line.slice(1));
 
 const ProfileImageWithFortune = () => {
   const [phase, setPhase] = useState('idle'); // 'idle' | 'fortune' | 'crystal' | 'clearing'
   const [fortune, setFortune] = useState('');
-  const [allFortunes, setAllFortunes] = useState([]);
-  const [unusedFortunes, setUnusedFortunes] = useState([]);
-
-  useEffect(() => {
-    fetch(
-      'https://raw.githubusercontent.com/larryprice/fortune-cookie-api/refs/heads/master/data/proverbs.txt'
-    )
-      .then((response) => response.text())
-      .then((text) => {
-        const lines = text
-          .split('\n')
-          .map((line) => line.trim())
-          .filter((line) => line.length > 0 && line.length <= 60);
-        const processed = lines.map((line) => {
-          line = line.replace(/\s+([,.!?:;])/g, '$1');
-          return line.charAt(0).toUpperCase() + line.slice(1);
-        });
-        setAllFortunes(processed);
-        setUnusedFortunes(processed);
-      })
-      .catch((error) => console.error('Error fetching fortunes:', error));
-  }, []);
+  const [unusedFortunes, setUnusedFortunes] = useState(FORTUNES);
 
   const handleClick = () => {
-    if (phase === 'fortune' || phase === 'clearing' || allFortunes.length === 0)
-      return;
-    const pool = unusedFortunes.length > 0 ? unusedFortunes : allFortunes;
+    if (phase === 'fortune' || phase === 'clearing') return;
+    const pool = unusedFortunes.length > 0 ? unusedFortunes : FORTUNES;
     const idx = Math.floor(Math.random() * pool.length);
     setFortune(pool[idx]);
     setUnusedFortunes(pool.filter((_, i) => i !== idx));
