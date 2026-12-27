@@ -17,3 +17,6 @@ backend/.env
 .vscode/
 __pycache__/
 notes/
+
+# Build output
+frontend/dist/
