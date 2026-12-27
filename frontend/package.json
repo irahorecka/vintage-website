@@ -12,6 +12,7 @@
     "test": "vitest"
   },
   "dependencies": {
+    "3dmol": "^3.0.0",
     "axios": "^1.7.9",
     "d3": "^7.9.0",
     "dotenv": "^16.4.7",

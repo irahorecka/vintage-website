@@ -1,4 +1,3 @@
-/* global $3Dmol */
 import { useEffect, useState } from 'react';
 
 import _ from 'lodash';
@@ -32,7 +31,10 @@ const capitalize = (text = '', mode = 'title', exceptions = []) => {
   }
 };
 
-const initializeViewer = (containerId, pdbData) => {
+const initializeViewer = async (containerId, pdbData) => {
+  // Loaded on demand to keep 3Dmol.js out of the main bundle
+  const $3Dmol = await import('3dmol');
+
   const viewerContainer = document.getElementById(containerId);
   if (!viewerContainer) throw new Error('3Dmol.js viewer container not found');
 
@@ -90,7 +92,7 @@ const ProteinViewer = () => {
         });
 
         setPdbInfo(metadata);
-        initializeViewer('pymol-viewer', pdbData);
+        await initializeViewer('pymol-viewer', pdbData);
         setErrorMessage('');
       } catch (error) {
         console.error('Error fetching or displaying protein data:', error);
