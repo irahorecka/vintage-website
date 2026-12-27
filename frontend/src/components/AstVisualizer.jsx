@@ -1,60 +1,40 @@
 import axios from 'axios';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+
+const DEFAULT_CODE =
+  'def fibonacci(n): return n if n <= 1 else fibonacci(n - 1) + fibonacci(n - 2)';
 
 const AstVisualizer = () => {
   const [astData, setAstData] = useState(null); // Stores the AST metadata
-  const [inputCode, setInputCode] = useState(
-    'def fibonacci(n): return n if n <= 1 else fibonacci(n - 1) + fibonacci(n - 2)'
-  ); // Default Python expression
-  const [isLoading, setIsLoading] = useState(true); // Tracks initial page load
-  const [buttonLoading, setButtonLoading] = useState(false); // Tracks button-specific loading
-  const [errorMessage, setErrorMessage] = useState(''); // Tracks errors
+  const [inputCode, setInputCode] = useState(DEFAULT_CODE);
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState('');
 
-  // Fetch AST metadata for a default expression on page load
-  useEffect(() => {
-    const fetchDefaultAst = async () => {
-      try {
-        setIsLoading(true);
-        const response = await axios.get(
-          `https://irahorecka.com/api/ast/visualize`,
-          {
-            params: { input_code: inputCode },
-          }
-        );
-        setAstData(response.data);
-      } catch (error) {
-        console.error('Error fetching default AST:', error);
-        setErrorMessage(
-          'Failed to load AST visualization. Please check your input.'
-        );
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    fetchDefaultAst();
-  }, []);
-
-  // Handle submission of user input
-  const handleSubmit = async () => {
+  const loadAst = useCallback(async (code) => {
+    setIsLoading(true);
+    setErrorMessage('');
     try {
-      setButtonLoading(true);
-      setErrorMessage(''); // Clear previous errors
       const response = await axios.get(
-        `https://irahorecka.com/api/ast/visualize`,
-        {
-          params: { input_code: inputCode },
-        }
+        'https://irahorecka.com/api/ast/visualize',
+        { params: { input_code: code } }
       );
       setAstData(response.data);
     } catch (error) {
       console.error('Error generating AST:', error);
-      setErrorMessage(
-        'Failed to load AST visualization. Please check your input.'
-      );
+      setErrorMessage('Couldn’t draw that. Check the expression or try again.');
     } finally {
-      setButtonLoading(false);
+      setIsLoading(false);
     }
+  }, []);
+
+  useEffect(() => {
+    loadAst(DEFAULT_CODE);
+  }, [loadAst]);
+
+  const canSubmit = !isLoading && inputCode.trim() !== '';
+
+  const handleSubmit = () => {
+    if (canSubmit) loadAst(inputCode);
   };
 
   // Handle Enter key press
@@ -88,11 +68,12 @@ const AstVisualizer = () => {
 
       {/* Image Display Area */}
       <div className="ast-image-container">
-        {isLoading ? (
+        {isLoading && !astData && (
           <div className="loading-placeholder">Loading AST...</div>
-        ) : (
+        )}
+        {astData && (
           <img
-            src={`https://irahorecka.com/${astData?.file_path}`}
+            src={`https://irahorecka.com/${astData.file_path}`}
             alt="Abstract Syntax Tree"
             className="ast-image"
             style={{
@@ -109,6 +90,7 @@ const AstVisualizer = () => {
         <input
           type="text"
           className="ast-input"
+          aria-label="Python expression"
           placeholder="Enter a Python expression (e.g., x = 3; y = 4; x * y - x ** y)"
           value={inputCode}
           onChange={(e) => setInputCode(e.target.value)}
@@ -121,15 +103,17 @@ const AstVisualizer = () => {
         <button
           className="ast-button retro-button"
           onClick={handleSubmit}
-          disabled={buttonLoading || !inputCode.trim()}
+          disabled={!canSubmit}
         >
-          {buttonLoading ? 'Loading...' : 'Generate AST'}
+          {isLoading ? 'Loading...' : 'Generate AST'}
         </button>
       </div>
 
       {/* Error Message */}
       {errorMessage && (
-        <div style={{ color: 'red', marginTop: '10px' }}>{errorMessage}</div>
+        <div role="alert" style={{ color: 'red', marginTop: '10px' }}>
+          {errorMessage}
+        </div>
       )}
     </div>
   );
