@@ -16,7 +16,7 @@ start_backend() {
     echo "Virtual environment activated."
 
     # Start the FastAPI server
-    nohup python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 > "$BACKEND_DIR/backend.log" 2>&1 &
+    nohup python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 > "$BACKEND_DIR/backend.log" 2>&1 &
     echo "FastAPI backend started and running on port 8000."
   else
     echo "Error: Virtual environment not found at $BACKEND_DIR/venv/bin/activate."
