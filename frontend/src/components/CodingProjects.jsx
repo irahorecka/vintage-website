@@ -70,57 +70,38 @@ const addReposToTotals = (repos, totals, seenRepoIds) => {
   repos.forEach((repo) => appendRepoTotals(repo, totals, seenRepoIds));
 };
 
+// Resolves to null when GitHub has no such resource. Any other failure
+// (rate limit, outage, offline) throws, so partial data is never shown or cached.
+const fetchGitHub = async (url) => {
+  const response = await fetch(url);
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`GitHub API: ${response.status}`);
+  return response.json();
+};
+
 // Pagination helper for GitHub list endpoints.
 const fetchAllRepos = async (baseUrl) => {
-  let page = 1;
   const repos = [];
+  // Preserve existing query params when appending pagination.
+  const separator = baseUrl.includes('?') ? '&' : '?';
 
-  while (true) {
-    // Preserve existing query params when appending pagination.
-    const separator = baseUrl.includes('?') ? '&' : '?';
-    const response = await fetch(
+  for (let page = 1; ; page += 1) {
+    const pageRepos = await fetchGitHub(
       `${baseUrl}${separator}per_page=100&page=${page}`
     );
-
-    if (!response.ok) {
-      break;
-    }
-
-    const pageRepos = await response.json();
-    if (!Array.isArray(pageRepos) || pageRepos.length === 0) {
-      break;
-    }
-
-    repos.push(...pageRepos);
-    // Stop when GitHub returns fewer than `per_page` items for the final page.
-    if (pageRepos.length < 100) {
-      break;
-    }
-    page += 1;
-  }
-
-  return repos;
-};
-
-// Fetch one repository by "owner/repo"; returns null on any failure.
-const fetchRepoByFullName = async (repoFullName) => {
-  try {
-    const response = await fetch(`${GITHUB_API_BASE}/repos/${repoFullName}`);
-    if (!response.ok) {
-      return null;
-    }
-    return await response.json();
-  } catch {
-    return null;
+    repos.push(...(pageRepos || []));
+    // Fewer than `per_page` items means this was the final page.
+    if (!pageRepos || pageRepos.length < 100) return repos;
   }
 };
+
+const fetchRepoByFullName = (repoFullName) =>
+  fetchGitHub(`${GITHUB_API_BASE}/repos/${repoFullName}`);
 
 // Stable UI fallback for missing/inaccessible repositories.
 const buildUnavailableProject = (repoFullName, description) => ({
   title: repoFullName,
   description,
-  stars: 0,
-  forks: 0,
   languages: [],
   link: getGitHubRepoLink(repoFullName),
 });
@@ -156,137 +137,93 @@ const buildRepoIndex = (repos) => {
   return index;
 };
 
-const safeFetchAllRepos = async (baseUrl) => {
-  try {
-    return await fetchAllRepos(baseUrl);
-  } catch {
-    // Treat transient network failures as empty pages.
-    return [];
-  }
-};
-
 const CodingProjects = () => {
   const [projects, setProjects] = useState([]);
-  const [totalStars, setTotalStars] = useState(0);
-  const [totalForks, setTotalForks] = useState(0);
+  // Null until known, so that unknown totals are never reported as zero.
+  const [totals, setTotals] = useState(null);
 
   useEffect(() => {
-    // Run once on mount: fetch cards first, then aggregate totals.
+    // Read all repo inputs from env; first N entries are treated as pinned.
+    const envRepos = parseCsv(import.meta.env.VITE_GITHUB_REPOS);
+    const pinnedRepoNames = envRepos.slice(0, PINNED_REPO_LIMIT);
+    const addlOrgs = parseCsv(import.meta.env.VITE_GITHUB_ORGS);
+    const username = import.meta.env.VITE_GITHUB_USERNAME;
+    // Keep org names normalized for display decisions.
+    const orgPrefixes = new Set(addlOrgs.map((org) => org.toLowerCase()));
+
     const fetchRepos = async () => {
+      const cached = loadCachedProjects();
+      if (cached) {
+        setProjects(cached.projects || []);
+        setTotals({
+          stars: cached.totalStars || 0,
+          forks: cached.totalForks || 0,
+        });
+      }
+
       try {
-        const cached = loadCachedProjects();
-        if (cached) {
-          setProjects(cached.projects || []);
-          setTotalStars(cached.totalStars || 0);
-          setTotalForks(cached.totalForks || 0);
-        }
-
-        // Read all repo inputs from env; first N entries are treated as pinned.
-        const envRepos = parseCsv(import.meta.env.VITE_GITHUB_REPOS);
-        const pinnedRepoNames = envRepos.slice(0, PINNED_REPO_LIMIT);
-        const addlOrgs = parseCsv(import.meta.env.VITE_GITHUB_ORGS);
-        const username = import.meta.env.VITE_GITHUB_USERNAME;
-
-        // Keep org names normalized for display decisions.
-        const orgPrefixes = new Set(addlOrgs.map((org) => org.toLowerCase()));
-
         // Fetch user and org repositories once; reuse this data for cards and totals.
-        if (username) {
-          const personalRepos = await safeFetchAllRepos(
-            `${GITHUB_API_BASE}/users/${username}/repos`
-          );
-          const orgRepoLists = await Promise.all(
-            addlOrgs.map((org) =>
-              safeFetchAllRepos(
-                `${GITHUB_API_BASE}/orgs/${org}/repos?type=public`
+        const repoLists = await Promise.all([
+          ...(username
+            ? [fetchAllRepos(`${GITHUB_API_BASE}/users/${username}/repos`)]
+            : []),
+          ...addlOrgs.map((org) =>
+            fetchAllRepos(`${GITHUB_API_BASE}/orgs/${org}/repos?type=public`)
+          ),
+        ]);
+        const knownRepos = repoLists.flat();
+        const repoIndex = buildRepoIndex(knownRepos);
+
+        // For env repos outside username/org lists, fetch only the missing ones.
+        const missingEnvRepos = (
+          await Promise.all(
+            envRepos
+              .filter((name) => !repoIndex.has(name.toLowerCase()))
+              .map(fetchRepoByFullName)
+          )
+        ).filter(Boolean);
+        buildRepoIndex(missingEnvRepos).forEach((repo, repoId) =>
+          repoIndex.set(repoId, repo)
+        );
+
+        // Render pinned cards in env order, using unavailable placeholders when missing.
+        const pinnedProjects = pinnedRepoNames.map((repoFullName) => {
+          const repo = repoIndex.get(repoFullName.toLowerCase());
+          return repo
+            ? formatProjectCard(repo, orgPrefixes)
+            : buildUnavailableProject(
+                repoFullName,
+                'Unavailable (private or not found).'
+              );
+        });
+
+        const freshTotals = { stars: 0, forks: 0 };
+        // Shared dedupe set prevents double-counting the same repo from different endpoints.
+        addReposToTotals(
+          [...knownRepos, ...missingEnvRepos],
+          freshTotals,
+          new Set()
+        );
+
+        setProjects(pinnedProjects);
+        setTotals(freshTotals);
+        saveCachedProjects(
+          pinnedProjects,
+          freshTotals.stars,
+          freshTotals.forks
+        );
+      } catch (error) {
+        console.error('Error fetching pinned repos:', error);
+        if (!cached) {
+          setProjects(
+            pinnedRepoNames.map((repoFullName) =>
+              buildUnavailableProject(
+                repoFullName,
+                'Details are unavailable right now.'
               )
             )
           );
-
-          const knownRepos = [...personalRepos, ...orgRepoLists.flat()];
-          const repoIndex = buildRepoIndex(knownRepos);
-          const hasNetworkData = knownRepos.length > 0;
-
-          // For env repos outside username/org lists, fetch only the missing ones.
-          const missingEnvRepos = (
-            await Promise.all(
-              envRepos.map((repoFullName) => {
-                const key = repoFullName.toLowerCase();
-                return repoIndex.has(key)
-                  ? Promise.resolve(null)
-                  : fetchRepoByFullName(repoFullName);
-              })
-            )
-          ).filter(Boolean);
-
-          missingEnvRepos.forEach((repo) => {
-            const repoId = getRepoId(repo);
-            if (repoId) {
-              repoIndex.set(repoId, repo);
-            }
-          });
-
-          // Render pinned cards in env order, using unavailable placeholders when missing.
-          const pinnedProjects = pinnedRepoNames.map((repoFullName) => {
-            const repo = repoIndex.get(repoFullName.toLowerCase());
-            if (!repo) {
-              return buildUnavailableProject(
-                repoFullName,
-                'Unavailable (private repo, typo, or rate-limited).'
-              );
-            }
-            return formatProjectCard(repo, orgPrefixes);
-          });
-          setProjects(pinnedProjects);
-
-          const totals = { stars: 0, forks: 0 };
-          // Shared dedupe set prevents double-counting the same repo from different endpoints.
-          const seenRepoIds = new Set();
-          addReposToTotals(
-            [...knownRepos, ...missingEnvRepos],
-            totals,
-            seenRepoIds
-          );
-          setTotalStars(totals.stars);
-          setTotalForks(totals.forks);
-
-          if (hasNetworkData || missingEnvRepos.length > 0) {
-            saveCachedProjects(pinnedProjects, totals.stars, totals.forks);
-          }
-          return;
         }
-
-        // No username configured: still render cards from explicit env repos.
-        const explicitRepos = (
-          await Promise.all(
-            envRepos.map((repoFullName) => fetchRepoByFullName(repoFullName))
-          )
-        ).filter(Boolean);
-        const repoIndex = buildRepoIndex(explicitRepos);
-
-        const pinnedProjects = pinnedRepoNames.map((repoFullName) => {
-          const repo = repoIndex.get(repoFullName.toLowerCase());
-          if (!repo) {
-            return buildUnavailableProject(
-              repoFullName,
-              'Unavailable (private repo, typo, or rate-limited).'
-            );
-          }
-          return formatProjectCard(repo, orgPrefixes);
-        });
-        setProjects(pinnedProjects);
-
-        const totals = { stars: 0, forks: 0 };
-        const seenRepoIds = new Set();
-        addReposToTotals(explicitRepos, totals, seenRepoIds);
-        setTotalStars(totals.stars);
-        setTotalForks(totals.forks);
-
-        if (explicitRepos.length > 0) {
-          saveCachedProjects(pinnedProjects, totals.stars, totals.forks);
-        }
-      } catch (error) {
-        console.error('Error fetching pinned repos:', error);
       }
     };
 
@@ -301,8 +238,10 @@ const CodingProjects = () => {
       <div className="projects-text">
         <p>
           These are some of my coding projects, ranging from API wrappers to
-          desktop GUI applications. These projects have received {totalStars}{' '}
-          GitHub stars and {totalForks} forks combined. Check out my{' '}
+          desktop GUI applications.{' '}
+          {totals &&
+            `These projects have received ${totals.stars} GitHub stars and ${totals.forks} forks combined. `}
+          Check out my{' '}
           <a
             href="https://github.com/irahorecka"
             target="_blank"
@@ -328,22 +267,18 @@ const CodingProjects = () => {
             <h3 className="project-title">{project.title}</h3>
             <p className="project-description">{project.description}</p>
             <div className="project-stats">
-              <span className="stat">
-                <img
-                  src={starIcon}
-                  alt="Stars"
-                  className="stat-icon"
-                />{' '}
-                {project.stars}
-              </span>
-              <span className="stat">
-                <img
-                  src={forkIcon}
-                  alt="Forks"
-                  className="stat-icon"
-                />{' '}
-                {project.forks}
-              </span>
+              {project.stars != null && (
+                <span className="stat">
+                  <img src={starIcon} alt="Stars" className="stat-icon" />{' '}
+                  {project.stars}
+                </span>
+              )}
+              {project.forks != null && (
+                <span className="stat">
+                  <img src={forkIcon} alt="Forks" className="stat-icon" />{' '}
+                  {project.forks}
+                </span>
+              )}
               <span className="languages">
                 {project.languages.join(', ')} {/* Display top languages */}
               </span>
