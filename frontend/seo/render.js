@@ -58,6 +58,22 @@ const websiteNode = () => ({
   inLanguage: 'en',
 });
 
+const SELF_AS_AUTHOR = 'Horecka, I.';
+
+// Reads "Family, I., Family, I., & Family, I.", ignoring co-first asterisks.
+const parseAuthors = (authors) => {
+  const parts = authors.replace(/[*&]/g, '').split(',');
+  return Array.from({ length: parts.length / 2 }, (_, i) => ({
+    family: parts[2 * i].trim(),
+    initials: parts[2 * i + 1].trim(),
+  }));
+};
+
+const authorNode = ({ family, initials }) =>
+  `${family}, ${initials}` === SELF_AS_AUTHOR
+    ? { '@id': `${SITE_URL}#person` }
+    : { '@type': 'Person', name: `${initials} ${family}` };
+
 const articleNode = (p) => ({
   '@type': 'ScholarlyArticle',
   name: p.title,
@@ -65,7 +81,7 @@ const articleNode = (p) => ({
   url: p.url,
   identifier: p.doi,
   isPartOf: { '@type': 'Periodical', name: p.venue },
-  author: { '@id': `${SITE_URL}#person` },
+  author: parseAuthors(p.authors).map(authorNode),
 });
 
 export function jsonLd({ publications }) {
