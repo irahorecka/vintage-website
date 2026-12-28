@@ -28,6 +28,10 @@
 
 // Phones: the credit takes its own line, with the two links together below it
 @media (max-width: 768px) {
+  .footer {
+    padding-inline: 10px; // Line up with the content above
+  }
+
   .footer-content p span {
     &:first-child {
       flex-basis: 100%;
