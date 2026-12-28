@@ -46,40 +46,48 @@ const Sidebar = () => {
 
   return (
     <div className="sidebar">
-      {/* Profile Section */}
-      <ProfileImageWithFortune />
-      <h2 className="name">Ira Horecka</h2>
-      <RetroButton text="Résumé" onClick={handleCVClick} />
+      <div className="sidebar-group">
+        {/* Profile Section */}
+        <ProfileImageWithFortune />
+      </div>
+      <div className="sidebar-group">
+        <h2 className="name">Ira Horecka</h2>
+        <RetroButton text="Résumé" onClick={handleCVClick} />
+      </div>
 
       <div className="divider"></div>
-      <a href="#home">Home</a>
-      <a href="#ast">AST</a>
-      <a href="#web">Web</a>
-      <a href="#coding">Coding</a>
-      <a href="#publications">Publications</a>
+      <div className="sidebar-group">
+        <a href="#home">Home</a>
+        <a href="#ast">AST</a>
+        <a href="#web">Web</a>
+        <a href="#coding">Coding</a>
+        <a href="#publications">Publications</a>
+      </div>
 
       <div className="divider"></div>
-      <h2>Find Me Elsewhere</h2>
+      <div className="sidebar-group">
+        <h2>Find Me Elsewhere</h2>
 
-      {/* Dropdown for selecting a link */}
-      <div className="vintage-window">
-        <select
-          className="vintage-dropdown"
-          aria-label="Find me elsewhere"
-          onChange={handleSelectChange}
-          value={selectedLink}
-          size="5"
-        >
-          {links.map((link, index) => (
-            <option key={index} value={link.url}>
-              {link.name}
-            </option>
-          ))}
-        </select>
+        {/* Dropdown for selecting a link */}
+        <div className="vintage-window">
+          <select
+            className="vintage-dropdown"
+            aria-label="Find me elsewhere"
+            onChange={handleSelectChange}
+            value={selectedLink}
+            size="5"
+          >
+            {links.map((link, index) => (
+              <option key={index} value={link.url}>
+                {link.name}
+              </option>
+            ))}
+          </select>
 
-        {/* Go Button */}
-        <div className="retro-button-container">
-          <RetroButton text="Go" onClick={handleGoClick} />
+          {/* Go Button */}
+          <div className="retro-button-container">
+            <RetroButton text="Go" onClick={handleGoClick} />
+          </div>
         </div>
       </div>
     </div>

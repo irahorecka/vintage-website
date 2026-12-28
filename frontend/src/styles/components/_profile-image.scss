@@ -61,15 +61,3 @@
   display: block;
   pointer-events: none;
 }
-
-@media (max-width: 768px) {
-  .profile-image,
-  .fortune-text {
-    width: 180px;
-    height: 180px;
-  }
-
-  .crystal-overlay {
-    margin-top: 35px; // re-center 140px crystal over 180px mobile image: 15px + (180-140)/2
-  }
-}

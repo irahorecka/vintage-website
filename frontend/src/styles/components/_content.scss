@@ -133,3 +133,59 @@ p {
     padding: 10px;
   }
 }
+
+// Phones: the protein explorer leaves the left column and spans the full row
+@media (max-width: 768px) {
+  .content-row:not(.single-column) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(min-content, 1fr);
+    grid-template-rows: auto 1fr;
+    background-color: #ffffff;
+
+    // Lift the left column's children into this grid
+    .left-content,
+    .main-container {
+      display: contents;
+    }
+
+    .left-content::after {
+      display: none;
+    }
+
+    .right-sidebar {
+      grid-column: 2;
+      grid-row: 1 / span 2;
+    }
+
+    .blue-line,
+    .profile-black-line {
+      width: auto;
+      margin-inline: 10px;
+    }
+
+    .blue-line.top {
+      grid-column: 1;
+      margin-top: 10px;
+    }
+
+    .blue-line.bottom {
+      margin-bottom: 10px;
+    }
+
+    .profile-container {
+      grid-column: 1;
+      padding-inline: 10px;
+      border-right: 2px solid #000000;
+    }
+
+    .profile-black-line,
+    .protein-explorer-container,
+    .blue-line.bottom {
+      grid-column: 1 / -1;
+    }
+
+    .protein-explorer-container {
+      padding-inline: 10px;
+    }
+  }
+}
