@@ -25,3 +25,17 @@
 .footer-content p span {
   white-space: nowrap;
 }
+
+// Phones: the credit takes its own line, with the two links together below it
+@media (max-width: 768px) {
+  .footer-content p span {
+    &:first-child {
+      flex-basis: 100%;
+    }
+
+    // The separator after the credit
+    &:nth-child(2) {
+      display: none;
+    }
+  }
+}
